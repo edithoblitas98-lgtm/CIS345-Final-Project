@@ -392,3 +392,84 @@ copyout(pde_t *pgdir, uint va, void *p, uint len)
 //PAGEBREAK!
 // Blank page.
 
+int
+pgaccess(pde_t *pgdir, uint sz, uint base,
+         int npages, uint maskaddr)
+{
+  uint end, length, va;
+  uint result = 0;
+  pte_t *pte;
+  int i;
+
+  // Validate base and page count.
+  if(base % PGSIZE != 0)
+    return -1;
+
+  if(npages < 1 || npages > 32)
+    return -1;
+
+  length = npages * PGSIZE;
+  end = base + length;
+
+  if(end < base || end > sz || end > KERNBASE)
+    return -1;
+
+  // Validate the output buffer.
+  if(maskaddr >= sz || sz - maskaddr < sizeof(uint))
+    return -1;
+
+  if(maskaddr >= KERNBASE ||
+     KERNBASE - maskaddr < sizeof(uint))
+    return -1;
+
+  if(maskaddr < end && maskaddr + sizeof(uint) > base)
+    return -1;
+
+  // Check all four output bytes.
+  for(i = 0; i < sizeof(uint); i++){
+    va = maskaddr + i;
+    pte = walkpgdir(pgdir, (void*)va, 0);
+
+    if(pte == 0 ||
+       (*pte & (PTE_P | PTE_U | PTE_W)) !=
+       (PTE_P | PTE_U | PTE_W))
+      return -1;
+  }
+
+  // Validate every scanned page.
+  for(i = 0; i < npages; i++){
+    va = base + i * PGSIZE;
+    pte = walkpgdir(pgdir, (void*)va, 0);
+
+    if(pte == 0 ||
+       (*pte & (PTE_P | PTE_U)) !=
+       (PTE_P | PTE_U))
+      return -1;
+  }
+
+  // Build the accessed-page mask.
+  for(i = 0; i < npages; i++){
+    va = base + i * PGSIZE;
+    pte = walkpgdir(pgdir, (void*)va, 0);
+
+    if(*pte & PTE_A)
+      result |= (1U << i);
+  }
+
+  // Return the result to user space.
+  if(copyout(pgdir, maskaddr, &result,
+             sizeof(result)) < 0)
+    return -1;
+
+  // Clear accessed bits.
+  for(i = 0; i < npages; i++){
+    va = base + i * PGSIZE;
+    pte = walkpgdir(pgdir, (void*)va, 0);
+    *pte &= ~PTE_A;
+  }
+
+  // Invalidate cached translations.
+  lcr3(V2P(pgdir));
+
+  return 0;
+}

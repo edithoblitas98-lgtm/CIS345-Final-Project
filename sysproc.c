@@ -89,3 +89,22 @@ sys_uptime(void)
   release(&tickslock);
   return xticks;
 }
+int
+sys_pgaccess(void)
+{
+  int base;
+  int npages;
+  int mask;
+
+  if(argint(0, &base) < 0)
+    return -1;
+
+  if(argint(1, &npages) < 0)
+    return -1;
+
+  if(argint(2, &mask) < 0)
+    return -1;
+
+  return pgaccess(myproc()->pgdir, myproc()->sz,
+                  (uint)base, npages, (uint)mask);
+}
